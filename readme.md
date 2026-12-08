@@ -84,7 +84,7 @@
 На этой машине уже подготовлено окружение Python 3.12 на D. Для повторного запуска в PowerShell достаточно следующих команд.
 
 ```powershell
-Set-Location 'D:\Downloads\i2i\outputs\i2i-recsys'
+Set-Location 'D:\Downloads\i2i\outputs\i2i-recsys-restored'
 $env:TEMP = 'D:\Downloads\i2i\work\tmp'
 $env:TMP = $env:TEMP
 & 'D:\Downloads\i2i\work\venv\Scripts\python.exe' src/run.py --data 'D:\Downloads\public_dataset.zip' --work 'D:\Downloads\i2i\work' --output .
