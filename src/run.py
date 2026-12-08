@@ -3,6 +3,7 @@
 import argparse
 import json
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter
 
@@ -19,6 +20,19 @@ SPLITS = [
     ("valid", -DAY, 24_000),
     ("test", 0, None),
 ]
+
+
+@contextmanager
+def staged_file(output, suffix):
+    # Create the file in the output directory so it inherits that directory's Windows ACL.
+    with tempfile.NamedTemporaryFile(
+        dir=output, prefix=".i2i-", suffix=suffix, delete=False
+    ) as file:
+        path = Path(file.name)
+    try:
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def run(source, work, output):
@@ -43,15 +57,13 @@ def run(source, work, output):
             model, initial = fit(db, [early, train])
             results = {"training": initial, "validation": evaluate(db, valid, model)}
             model, results["final_training"] = fit(db, [early, train, valid])
-            with tempfile.TemporaryDirectory(dir=output) as staging:
-                staging = Path(staging)
-                answer = staging / "answer.csv"
+            with staged_file(output, ".csv") as answer, staged_file(output, ".json") as metrics:
                 write_answer(db, test, model, answer)
                 results["submission"] = verify_answer(db, data, answer)
                 report = json.dumps(results, indent=2, ensure_ascii=False) + "\n"
-                (staging / "metrics.json").write_text(report, encoding="utf-8")
-                answer.replace(output / answer.name)
-                (staging / "metrics.json").replace(output / "metrics.json")
+                metrics.write_text(report, encoding="utf-8")
+                answer.replace(output / "answer.csv")
+                metrics.replace(output / "metrics.json")
         print(report, flush=True)
     print(f"Finished in {perf_counter()-start:.1f}s", flush=True)
 
