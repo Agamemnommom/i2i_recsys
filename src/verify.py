@@ -1,4 +1,4 @@
-"""Audit the final CSV against the original Parquet files, independently of features."""
+"""Проверка итогового CSV по исходным файлам Parquet."""
 
 import csv
 import hashlib
@@ -54,7 +54,7 @@ def verify_answer(db, data, answer):
     if invalid or contacted:
         raise ValueError(f"Found {invalid} catalog/anchor violations and {contacted} previously contacted items")
 
-    # A short row is valid only if it exhausts the full eligible catalog for this request.
+    # У короткой выдачи проверяем весь каталог группы.
     bad_short = db.execute(f"""
         WITH short AS (SELECT * FROM submission WHERE len(ids) < 10),
         possible AS (

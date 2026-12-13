@@ -1,4 +1,4 @@
-"""Exercise the target window and the prior-contact filter at their exact boundaries."""
+"""Проверка границ целевого окна и фильтра предыдущих контактов."""
 
 import sys
 import unittest
@@ -22,12 +22,12 @@ class CutoffTest(unittest.TestCase):
                 CREATE TABLE events(user_id INTEGER, item_id INTEGER, action INTEGER, ts BIGINT);
             """)
             db.executemany("INSERT INTO events VALUES (?, ?, ?, ?)", [
-                (7, 10, 0, -100), (7, 10, 2, 1),       # The anchor itself is excluded.
-                (7, 11, 1, -10), (7, 11, 2, 0),         # Favorite before T, first message exactly at T.
-                (7, 12, 2, -1), (7, 12, 2, 1),          # Already contacted in the past.
-                (7, 13, 0, -5), (7, 13, 2, DAY),        # Right boundary belongs to the next window.
-                (7, 14, 2, 1),                         # Other region.
-                (8, 15, 2, -1), (7, 15, 2, DAY - 1),    # Another buyer's contact does not block this one.
+                (7, 10, 0, -100), (7, 10, 2, 1),       # Опорное объявление исключается.
+                (7, 11, 1, -10), (7, 11, 2, 0),         # Избранное до T, первое сообщение ровно в T.
+                (7, 12, 2, -1), (7, 12, 2, 1),          # Покупатель уже писал по объявлению.
+                (7, 13, 0, -5), (7, 13, 2, DAY),        # Правая граница лежит вне окна.
+                (7, 14, 2, 1),                         # Другой регион.
+                (8, 15, 2, -1), (7, 15, 2, DAY - 1),    # Контакт другого покупателя не блокирует объявление.
             ])
             personal_history(db, cutoff=0)
             make_labels(db, cutoff=0)

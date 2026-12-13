@@ -1,4 +1,4 @@
-"""Read the three inputs and prepare a compact, disk-backed event log."""
+"""Чтение входных файлов и подготовка журнала событий."""
 
 from pathlib import Path
 from time import perf_counter
@@ -56,5 +56,5 @@ def prepare_history(data, scratch):
             ) TO {sql_path(dest)} (FORMAT PARQUET, PARTITION_BY (shard),
                                    COMPRESSION SNAPPY, ROW_GROUP_SIZE 32768)
         """)
-    print(f"Prepared event log in {perf_counter() - start:.1f}s", flush=True)
+    print(f"Журнал подготовлен за {perf_counter() - start:.1f} с", flush=True)
     return dest

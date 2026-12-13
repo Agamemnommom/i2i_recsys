@@ -1,5 +1,5 @@
--- A half-hour basket is a user's interactions in one microcategory and region.
--- Materialize only baskets that contain a requested anchor. Cutoffs are on day boundaries.
+-- Корзина — действия одного покупателя в одной группе за полчаса.
+-- Берём корзины с опорными объявлениями из запросов.
 CREATE TEMP TABLE anchor_set AS SELECT DISTINCT anchor_item_id AS item_id FROM active_queries;
 CREATE TEMP TABLE seed_baskets AS
 SELECT DISTINCT user_id, microcat_id, region_id, floor(ts / {half_hour})::INTEGER AS slot

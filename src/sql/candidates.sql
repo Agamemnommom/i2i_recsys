@@ -1,4 +1,4 @@
--- Rank positions are one-based. Keep source ranks for the second stage.
+-- Позиции начинаются с 1. Передаём их в ранжировщик.
 CREATE OR REPLACE TEMP TABLE retrieved AS
 WITH sources AS (
     SELECT b.q, p.item_id, p.pos AS personal_pos, NULL::INTEGER AS neighbor_pos,

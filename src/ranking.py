@@ -1,4 +1,4 @@
-"""Train a small LambdaMART model and score one candidate batch at a time."""
+"""Обучение LambdaMART, оценка и запись итоговой выдачи."""
 
 import csv
 from collections import defaultdict
@@ -69,7 +69,7 @@ def rankings(db, fold, model):
             rows = slice(start, start + count)
             items = columns["item_id"][rows]
             fusion = columns["fusion"][rows]
-            # lexsort uses the last key as primary. The numeric ID resolves exact ties.
+            # При равных баллах сравниваем RRF, затем ID объявления.
             ranked = np.lexsort((items, -fusion, -scores[rows]))[:10]
             heuristic = np.lexsort((items, -fusion))[:10]
             yield int(query), items, items[heuristic], items[ranked]
@@ -85,16 +85,16 @@ def ndcg10(recommendations, relevant):
     return dcg / sum(DISCOUNTS[:min(10, len(relevant))])
 
 
+def read_targets(db, fold):
+    truth = defaultdict(set)
+    for q, item in db.execute(f"SELECT q, item_id FROM read_parquet({sql_path(fold / 'labels.parquet')})").fetchall():
+        truth[q].add(item)
+    return truth
+
+
 def evaluate(db, fold, model):
     total = db.execute(f"SELECT count(*) FROM read_parquet({sql_path(fold / 'queries.parquet')})").fetchone()[0]
-    truth = defaultdict(set)
-    for q, item in db.execute(f"SELECT * FROM read_parquet({sql_path(fold / 'labels.parquet')})").fetchall():
-        truth[q].add(item)
-    # Sensitivity analysis: suppose every new item contacted later was already eligible.
-    extended = {q: set(ids) for q, ids in truth.items()}
-    unseen = db.execute(f"SELECT * FROM read_parquet({sql_path(fold / 'unseen_labels.parquet')})").fetchall()
-    for q, item in unseen:
-        extended.setdefault(q, set()).add(item)
+    truth = read_targets(db, fold)
     popular = defaultdict(list)
     for q, item in db.execute(f"""
         SELECT q, item_id FROM read_parquet({sql_path(fold / 'pop_baseline.parquet')}) ORDER BY q, pos
@@ -104,7 +104,6 @@ def evaluate(db, fold, model):
     totals = {"regional_popularity": 0., "rank_fusion": 0., "lambdamart": 0.}
     totals["regional_popularity"] = sum(ndcg10(popular[q], truth[q]) for q in sorted(truth))
     recall = pool_size = hit_queries = 0
-    extended_recall = extended_ndcg = 0.0
     for q, pool, heuristic, ranked in rankings(db, fold, model):
         pool_size += len(pool)
         if q not in truth:
@@ -115,8 +114,6 @@ def evaluate(db, fold, model):
         recall += hits / len(relevant)
         totals["rank_fusion"] += ndcg10(heuristic, relevant)
         totals["lambdamart"] += ndcg10(ranked, relevant)
-        extended_recall += hits / len(extended[q])
-        extended_ndcg += ndcg10(ranked, extended[q])
 
     return {
         "queries": total, "positive_queries": len(truth), "relevant_query_item_pairs": sum(map(len, truth.values())),
@@ -124,11 +121,6 @@ def evaluate(db, fold, model):
         "ndcg10_positive": {k: v / len(truth) for k, v in totals.items()},
         "ndcg10_all_empty_as_zero": {k: v / total for k, v in totals.items()},
         "recall100_positive": recall / len(truth), "recall100_all_empty_as_zero": recall / total,
-        "including_unseen_future_items": {
-            "additional_pairs": len(unseen), "positive_queries": len(extended),
-            "ndcg10_positive": extended_ndcg / len(extended),
-            "recall100_positive": extended_recall / len(extended),
-        },
     }
 
 

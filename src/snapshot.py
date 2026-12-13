@@ -1,4 +1,4 @@
-"""Build a point-in-time item catalog, request set and candidate indexes."""
+"""Каталог, запросы и списки кандидатов на момент отсечки."""
 
 from pathlib import Path
 from time import perf_counter
@@ -18,7 +18,20 @@ def item_snapshot(db, data, history, cutoff, test):
             item_id INTEGER, meta STRUCT(t BIGINT, cat INTEGER, reg INTEGER, loc INTEGER),
             views7 INTEGER, favs7 INTEGER, msgs7 INTEGER, views1 INTEGER, msgs1 INTEGER)
     """)
-    aggregate = read_sql("items.sql")
+    # Каждый шард содержит свой набор объявлений.
+    aggregate = """
+        INSERT INTO activity
+        SELECT item_id,
+               max(struct_pack(t := ts, cat := microcat_id, reg := region_id, loc := location_id)) AS meta,
+               count(*) FILTER (WHERE ts >= $cut - 7 * $day AND action = 0)::INTEGER AS views7,
+               count(*) FILTER (WHERE ts >= $cut - 7 * $day AND action = 1)::INTEGER AS favs7,
+               count(*) FILTER (WHERE ts >= $cut - 7 * $day AND action = 2)::INTEGER AS msgs7,
+               count(*) FILTER (WHERE ts >= $cut - $day AND action = 0)::INTEGER AS views1,
+               count(*) FILTER (WHERE ts >= $cut - $day AND action = 2)::INTEGER AS msgs1
+        FROM read_parquet($part)
+        WHERE ts < $cut
+        GROUP BY item_id;
+    """
     for shard in range(SHARDS):
         part = (history / f"shard={shard}" / "*.parquet").as_posix()
         db.execute(aggregate, {"part": part, "cut": cutoff, "day": DAY})
@@ -33,7 +46,7 @@ def item_snapshot(db, data, history, cutoff, test):
             LEFT JOIN activity a USING (item_id)
         """
     else:
-        # There is no historical availability snapshot. Only use metadata observed by cutoff.
+        # Исторический каталог восстанавливаем из событий до отсечки.
         source = """
             SELECT item_id, meta.cat AS microcat_id, meta.reg AS region_id,
                    meta.loc AS location_id, meta.t AS last_event,
@@ -51,7 +64,7 @@ def make_queries(db, data, cutoff, sample_size):
     if sample_size is None:
         source = f"SELECT * FROM read_parquet({sql_path(data / 'requests.parquet')})"
     else:
-        # Hash sampling happens before looking at the label window.
+        # Выбираем запросы по хешу до построения меток.
         source = f"""
             WITH anchors AS (
                 SELECT user_id, item_id AS anchor_item_id, max(ts) AS anchor_view_offset_us
@@ -63,7 +76,7 @@ def make_queries(db, data, cutoff, sample_size):
             WHERE i.region_id IS NOT NULL AND i.microcat_id IS NOT NULL
             ORDER BY hash(a.user_id, a.anchor_item_id), a.user_id, a.anchor_item_id LIMIT {sample_size}
         """
-    # The left join retains requests with unknown metadata. Their group lookups return no items.
+    # Сохраняем запросы без метаданных. Для них выдача будет пустой.
     db.execute(f"""
         CREATE TABLE queries AS
         SELECT row_number() OVER (ORDER BY request_id)::INTEGER AS q, r.*,
@@ -101,7 +114,7 @@ def make_labels(db, cutoff):
 
 
 def popular_lists(db, name, keys, size):
-    # Keep only the best N items per requested group; no group-by-group catalog scans.
+    # Храним только верхние позиции в нужных группах.
     db.execute(f"""
         CREATE TABLE {name} AS
         WITH lists AS (
@@ -121,20 +134,17 @@ def build_snapshot(db, data, history, fold, cutoff, sample_size, training_only):
     if sample_size is not None:
         make_labels(db, cutoff)
         db.execute(f"COPY labels TO {sql_path(fold / 'labels.parquet')} (FORMAT PARQUET)")
-        if not training_only:
-            audit = read_sql("unseen_labels.sql").format(cut=cutoff, day=DAY)
-            db.execute(f"COPY ({audit}) TO {sql_path(fold / 'unseen_labels.parquet')} (FORMAT PARQUET)")
     db.execute(f"COPY queries TO {sql_path(fold / 'queries.parquet')} (FORMAT PARQUET)")
 
-    # Zero-positive groups have no pairwise gradient. Skip their candidate work only in training.
+    # В обучении пропускаем запросы без положительных меток.
     keep = "SEMI JOIN labels USING (q)" if training_only else ""
     db.execute(f"""
         CREATE TABLE active_queries AS SELECT *,
                row_number() OVER (ORDER BY q)::INTEGER AS seq FROM queries {keep}
     """)
-    n, active = (db.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
-                 for name in ("queries", "active_queries"))
-    print(f"{fold.name}: {n} queries, {active} to retrieve; snapshot {perf_counter()-t:.1f}s", flush=True)
+    total = db.execute("SELECT count(*) FROM queries").fetchone()[0]
+    active = db.execute("SELECT count(*) FROM active_queries").fetchone()[0]
+    print(f"{fold.name}: {total} запросов, отбор для {active}; снимок за {perf_counter()-t:.1f} с", flush=True)
     popular_lists(db, "regional", "microcat_id, region_id", 120)
     popular_lists(db, "locality", "microcat_id, region_id, location_id", 70)
     db.execute(f"""
@@ -149,5 +159,5 @@ def build_snapshot(db, data, history, fold, cutoff, sample_size, training_only):
     """)
     db.execute(read_sql("neighbors.sql").format(cut=cutoff, week=7*DAY, half_hour=HOUR//2))
     db.execute(read_sql("transitions.sql").format(cut=cutoff, day=DAY))
-    print(f"{fold.name}: candidate indexes ready in {perf_counter()-t:.1f}s", flush=True)
+    print(f"{fold.name}: списки кандидатов за {perf_counter()-t:.1f} с", flush=True)
     return active

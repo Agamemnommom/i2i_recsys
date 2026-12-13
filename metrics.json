@@ -21,13 +21,7 @@
       "lambdamart": 0.009601297504816144
     },
     "recall100_positive": 0.46588118281227164,
-    "recall100_all_empty_as_zero": 0.020906418078700688,
-    "including_unseen_future_items": {
-      "additional_pairs": 1593,
-      "positive_queries": 1375,
-      "ndcg10_positive": 0.1616378081948169,
-      "recall100_positive": 0.33381045397048387
-    }
+    "recall100_all_empty_as_zero": 0.020906418078700688
   },
   "final_training": {
     "queries": 3410,

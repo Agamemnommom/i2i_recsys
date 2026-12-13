@@ -1,5 +1,5 @@
--- Directed edge A -> B: a buyer viewed A, then contacted B within one day.
--- Both events must already have arrived before the scoring cutoff.
+-- Связь A → B возникает, если после просмотра A покупатель за сутки написал по B.
+-- Оба события должны произойти до отсечки.
 CREATE TABLE transitions AS
 WITH anchors AS (
     SELECT DISTINCT anchor_item_id AS item_id FROM active_queries
